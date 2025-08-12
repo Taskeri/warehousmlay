@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="he">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ניהול מחסן - קונדיטוריית שני - סריקת ברקוד</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body {
+            background: linear-gradient(to right, #4CAF50, #2196F3);
+            color: white;
+            text-align: center;
+        }
+        .container {
+            margin-top: 20px;
+        }
+        #scanner-container {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.9);
+            z-index: 9999;
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
+        }
+        video {
+            width: 90%;
+            max-width: 500px;
+            border-radius: 10px;
+            border: 2px solid white;
+        }
+        .close-btn {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            background: red;
+            color: white;
+            border: none;
+            padding: 10px;
+            font-size: 16px;
+            cursor: pointer;
+            border-radius: 5px;
+        }
+        .quantity-controls {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+        }
+        .quantity-btn {
+            font-size: 24px;
+            width: 50px;
+            height: 50px;
+            border-radius: 10px;
+            border: none;
+            background-color: #ffc107;
+            color: black;
+            font-weight: bold;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>ניהול מחסן - קונדיטוריית שני - סריקת ברקוד</h1>
+        
+        <form id="warehouseForm">
+            <div class="mb-3">
+                <label for="itemName" class="form-label">שם פריט</label>
+                <input type="text" class="form-control" id="itemName" required>
+            </div>
+            <div class="mb-3">
+                <label for="barcode" class="form-label">ברקוד</label>
+                <div class="input-group">
+                    <input type="text" class="form-control" id="barcode" required>
+                    <button type="button" class="btn btn-warning" onclick="toggleScanner()">📷 סרוק</button>
+                </div>
+            </div>
+            <div id="scanner-container">
+                <button class="close-btn" onclick="stopScanner()">✖</button>
+                <video id="scanner" autoplay playsinline></video>
+                <p id="error-message" style="color: red; font-weight: bold;"></p>
+            </div>
+            <div class="mb-3">
+                <label for="quantity" class="form-label">כמות</label>
+                <div class="quantity-controls">
+                    <button type="button" class="quantity-btn" onclick="changeQuantity(-1)">➖</button>
+                    <input type="number" class="form-control text-center" id="quantity" required value="1" min="1" style="width: 80px;">
+                    <button type="button" class="quantity-btn" onclick="changeQuantity(1)">➕</button>
+                </div>
+            </div>
+            <button type="submit" class="btn btn-light">📦 שלח נתונים</button>
+        </form>
+
+        <p id="responseMessage" class="mt-3"></p>
+    </div>
+    
+    <script>
+        let scannerActive = false;
+        let videoElement = document.getElementById("scanner");
+        let scannerContainer = document.getElementById('scanner-container');
+        let barcodeInput = document.getElementById('barcode');
+        let errorMessage = document.getElementById('error-message');
+        let stream;
+
+        async function toggleScanner() {
+            if (!scannerActive) {
+                if (!('BarcodeDetector' in window)) {
+                    errorMessage.innerText = "❌ הדפדפן שלך לא תומך ב-Barcode Detection API.";
+                    return;
+                }
+
+                try {
+                    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+                    videoElement.srcObject = stream;
+                    scannerContainer.style.display = 'flex';
+                    scannerActive = true;
+
+                    const barcodeDetector = new BarcodeDetector({ formats: ["ean_13", "upc_a", "code_128"] });
+                    scanBarcode(barcodeDetector);
+                } catch (err) {
+                    errorMessage.innerText = "❌ אין גישה למצלמה! בדוק הרשאות בדפדפן.";
+                    console.error("שגיאה בגישה למצלמה:", err);
+                }
+            } else {
+                stopScanner();
+            }
+        }
+
+        function scanBarcode(barcodeDetector) {
+            const scan = async () => {
+                if (!scannerActive) return;
+                try {
+                    const barcodes = await barcodeDetector.detect(videoElement);
+                    if (barcodes.length > 0) {
+                        barcodeInput.value = barcodes[0].rawValue;
+                        console.log("✅ ברקוד נקלט:", barcodes[0].rawValue);
+                        stopScanner();
+                    } else {
+                        requestAnimationFrame(scan);
+                    }
+                } catch (err) {
+                    console.error("שגיאה בסריקת ברקוד:", err);
+                    requestAnimationFrame(scan);
+                }
+            };
+            scan();
+        }
+
+        function stopScanner() {
+            scannerActive = false;
+            if (stream) {
+                stream.getTracks().forEach(track => track.stop());
+            }
+            scannerContainer.style.display = 'none';
+            console.log("📷 מצלמה נסגרה.");
+        }
+
+        function changeQuantity(amount) {
+            let quantityInput = document.getElementById('quantity');
+            let currentQuantity = parseInt(quantityInput.value);
+            let newQuantity = currentQuantity + amount;
+            if (newQuantity >= 1) {
+                quantityInput.value = newQuantity;
+            }
+        }
+
+        document.getElementById('warehouseForm').addEventListener('submit', function(event) {
+            event.preventDefault();
+            
+            const scriptURL = 'https://script.google.com/macros/s/AKfycby8OieNl4lv8ZpR6uQjBochy5VVkMcu96mMTL7fWsVn5AdFQhen_RC4GhU-vj3qxk0i/exec';
+            
+            let formData = new FormData();
+            formData.append('itemName', document.getElementById('itemName').value);
+            formData.append('barcode', document.getElementById('barcode').value);
+            formData.append('quantity', document.getElementById('quantity').value);
+            
+            fetch(scriptURL, {
+                method: 'POST',
+                body: formData
+            })
+            .then(response => response.text())
+            .then(data => {
+                document.getElementById('responseMessage').innerText = '✅ הנתונים נשלחו בהצלחה!';
+                document.getElementById('warehouseForm').reset();
+            })
+            .catch(error => {
+                console.error('❌ שגיאה בשליחת הנתונים:', error);
+                document.getElementById('responseMessage').innerText = '❌ שגיאה בשליחת הנתונים';
+            });
+        });
+    </script>
+</body>
+</html>
